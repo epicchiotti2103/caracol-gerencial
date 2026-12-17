@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { LogOut, Wallet, LayoutDashboard, ListChecks } from "lucide-react";
+import { LogOut, Wallet, LayoutDashboard, ListChecks, BookOpenCheck } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 
-type View = "dashboard" | "transacoes";
+type View = "dashboard" | "transacoes" | "contabilidade";
 
 export function Navbar({ view }: { view: View }) {
   const { user, logout } = useAuth();
@@ -14,6 +14,9 @@ export function Navbar({ view }: { view: View }) {
 
   const setView = (v: View) => {
     const params = new URLSearchParams(searchParams?.toString() || "");
+    // sub-abas/filtros sao por view: nao vazam pra outra
+    params.delete("tab");
+    params.delete("status");
     if (v === "dashboard") params.delete("view");
     else params.set("view", v);
     const qs = params.toString();
@@ -43,6 +46,12 @@ export function Navbar({ view }: { view: View }) {
               onClick={() => setView("transacoes")}
               icon={<ListChecks className="h-3.5 w-3.5" />}
               label="Transações"
+            />
+            <TabButton
+              active={view === "contabilidade"}
+              onClick={() => setView("contabilidade")}
+              icon={<BookOpenCheck className="h-3.5 w-3.5" />}
+              label="Contabilidade"
             />
           </nav>
         </div>

@@ -384,3 +384,116 @@ export interface ResultadoAnualResponse {
   months: ResultadoAnualMes[];
   fx: { month: string; usd_brl: number | null; inherited: boolean; source_month?: string | null }[];
 }
+
+// ----- Contabilidade (DRE) — contrato shared/contabilidade-contrato.md -----
+
+export type ContabGrupo = "dre" | "fora_dre";
+export type ContabStatus = "ok" | "contador" | "duvida";
+
+export interface ContabDreLinha {
+  id: string | number;
+  codigo: string;
+  nome: string;
+  grupo: ContabGrupo;
+  ordem: number;
+  sinal: string | null;
+}
+
+export interface ContabCategoria {
+  id: string;
+  nome: string;
+  dre_linha_id: string | number;
+  dre_linha_codigo: string;
+  ativo: boolean;
+  qtd_lancamentos: number;
+}
+
+export interface ContabConta {
+  id: string;
+  nome: string;
+  banco: string;
+  tipo: "cc" | "cartao";
+  final: string | null;
+}
+
+export interface ContabLancamento {
+  id: string;
+  conta_id: string;
+  conta_nome: string;
+  data: string; // YYYY-MM-DD
+  descricao: string;
+  valor: number | string; // numeric pode vir string
+  categoria_id: string | null;
+  categoria_nome: string | null;
+  dre_linha_codigo: string | null;
+  status: ContabStatus;
+  observacao: string | null;
+  documento_id: string | null;
+}
+
+export interface ContabLancamentosResponse {
+  items: ContabLancamento[];
+  total: number;
+}
+
+export interface ContabPatchLancamentoResponse {
+  lancamento: ContabLancamento;
+  regra_criada?: ContabRegra | null;
+  outros_afetados?: number;
+}
+
+export interface ContabImportResult {
+  documento_id: string | null;
+  formato: string;
+  total_lidos: number;
+  inseridos: number;
+  duplicados: number;
+  sem_categoria: number;
+  total_valor: number | string;
+  conferencia: { ok: boolean; detalhe: string | null };
+}
+
+export interface ContabRegra {
+  id: string;
+  padrao: string;
+  categoria_id: string;
+  categoria_nome?: string | null;
+  conta_id: string | null;
+  valor_exato: number | string | null;
+  prioridade: number;
+  origem: "manual" | "aprendida";
+  created_at?: string;
+}
+
+export type ContabValores = Record<string, number | string>; // 'YYYY-MM' -> valor
+
+export interface ContabDreRow {
+  codigo: string;
+  nome: string;
+  grupo?: ContabGrupo;
+  valores: ContabValores;
+  total: number | string;
+}
+
+export interface ContabDreResponse {
+  ano: number;
+  meses: number[];
+  linhas: ContabDreRow[];
+  subtotais: ContabDreRow[];
+  fora_dre: ContabDreRow[];
+  pendencias: { sem_categoria: number; duvida: number; contador: number };
+}
+
+export interface ContabDocumento {
+  id: string;
+  conta_id: string | null;
+  conta_nome?: string | null;
+  tipo: "extrato" | "fatura" | "outro";
+  competencia: string | null; // YYYY-MM
+  storage_path?: string;
+  nome_original: string;
+  mime: string | null;
+  tamanho_bytes: number | null;
+  uploaded_at: string;
+  uploaded_by?: string | null;
+}
