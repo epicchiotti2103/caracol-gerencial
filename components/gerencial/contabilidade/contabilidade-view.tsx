@@ -4,20 +4,22 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { readableError } from "@/lib/api-error";
 import { contabFetch, isNotAvailable } from "@/lib/contabil";
-import type { ContabCategoria, ContabConta, ContabDreLinha, ContabStatus } from "@/types";
+import type { ContabCategoria, ContabComprovacao, ContabConta, ContabDreLinha, ContabStatus } from "@/types";
 import { ErrorBox, Unavailable, type ContabMeta } from "./shared";
 import { DrePanel } from "./dre-panel";
 import { LancamentosPanel } from "./lancamentos-panel";
 import { ImportarPanel } from "./importar-panel";
 import { DocumentosPanel } from "./documentos-panel";
 import { CategoriasPanel } from "./categorias-panel";
+import { ComprovacaoPanel } from "./comprovacao-panel";
 
-type Tab = "dre" | "lancamentos" | "classificar" | "importar" | "documentos" | "categorias";
+type Tab = "dre" | "lancamentos" | "classificar" | "comprovacao" | "importar" | "documentos" | "categorias";
 
 const TABS: Array<{ v: Tab; l: string }> = [
   { v: "dre", l: "DRE" },
   { v: "lancamentos", l: "Lançamentos" },
   { v: "classificar", l: "A classificar" },
+  { v: "comprovacao", l: "Comprovação" },
   { v: "importar", l: "Importar" },
   { v: "documentos", l: "Documentos" },
   { v: "categorias", l: "Categorias" }
@@ -29,6 +31,7 @@ export function ContabilidadeView() {
   const tabParam = searchParams?.get("tab") as Tab | null;
   const tab: Tab = TABS.some((t) => t.v === tabParam) ? (tabParam as Tab) : "dre";
   const statusParam = (searchParams?.get("status") || "") as ContabStatus | "";
+  const comprovParam = (searchParams?.get("comprovacao") || "") as ContabComprovacao | "pendente" | "";
 
   const [linhas, setLinhas] = useState<ContabDreLinha[]>([]);
   const [categorias, setCategorias] = useState<ContabCategoria[]>([]);
@@ -115,9 +118,17 @@ export function ContabilidadeView() {
         />
       )}
       {tab === "lancamentos" && (
-        <LancamentosPanel key={`l-${statusParam}`} mode="todos" meta={meta} contas={contas} initialStatus={statusParam} />
+        <LancamentosPanel
+          key={`l-${statusParam}-${comprovParam}`}
+          mode="todos"
+          meta={meta}
+          contas={contas}
+          initialStatus={statusParam}
+          initialComprovacao={comprovParam}
+        />
       )}
       {tab === "classificar" && <LancamentosPanel key="fila" mode="classificar" meta={meta} contas={contas} />}
+      {tab === "comprovacao" && <ComprovacaoPanel meta={meta} />}
       {tab === "importar" && <ImportarPanel contas={contas} onGoFila={() => go("classificar")} />}
       {tab === "documentos" && <DocumentosPanel contas={contas} />}
       {tab === "categorias" && <CategoriasPanel meta={meta} />}

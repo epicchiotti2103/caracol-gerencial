@@ -2,7 +2,8 @@
 // (contrato: caracol-suite/shared/contabilidade-contrato.md).
 import Cookies from "js-cookie";
 import { API_BASE_URL } from "@/lib/config";
-import { apiFetchStrict } from "@/lib/api-error";
+import { apiFetchStrict, readableError } from "@/lib/api-error";
+import type { ContabComprovacao, ContabComprovacaoBloco, ContabLancamento, ContabNfCandidata } from "@/types";
 
 export const CONTABIL = "/gerencial/contabil";
 
@@ -93,4 +94,64 @@ export async function downloadFile(path: string, fallbackName: string): Promise<
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+// ----- Comprovacao (selo por lancamento) -----
+
+export const SELOS: ContabComprovacao[] = ["nf", "comprovante", "dispensado", "so_extrato", "sem_documento"];
+
+export const SELO_LABEL: Record<ContabComprovacao, string> = {
+  nf: "NF",
+  comprovante: "Comprovante",
+  dispensado: "Dispensado",
+  so_extrato: "Só extrato",
+  sem_documento: "Sem documento"
+};
+
+// Selo "pendente" = ainda falta documento (o que o filtro ?comprovacao=pendente traz)
+export const SELOS_PENDENTES: ContabComprovacao[] = ["so_extrato", "sem_documento"];
+
+export function isSeloPendente(s: ContabComprovacao | null | undefined): boolean {
+  return !!s && SELOS_PENDENTES.includes(s);
+}
+
+// PATCH devolve o item enriquecido; POST /comprovante devolve {documento, lancamento}
+export function unwrapLancamento(res: any): ContabLancamento | null {
+  const l = res?.lancamento ?? res;
+  return l && typeof l === "object" && l.id ? (l as ContabLancamento) : null;
+}
+
+// Candidata de NF -> corpo do PATCH (receber -> nf_receivable_id, pagar -> nf_invoice_id)
+export function candidatoPatch(c: Pick<ContabNfCandidata, "tipo" | "id">): Record<string, unknown> {
+  return c.tipo === "receber"
+    ? { nf_receivable_id: c.id, nf_invoice_id: null }
+    : { nf_invoice_id: c.id, nf_receivable_id: null };
+}
+
+export function nfTipoLabel(tipo: string | null | undefined): string {
+  return tipo === "receber" ? "a receber" : "a pagar";
+}
+
+// 409 nf_ja_vinculada vem com detail objeto — readableError perderia a mensagem
+export function comprovacaoError(err: any, fallback: string): string {
+  const d = err?.detail;
+  if (d && typeof d === "object" && !Array.isArray(d) && d.erro === "nf_ja_vinculada")
+    return "Essa NF já está vinculada a outro lançamento.";
+  return readableError(err, fallback);
+}
+
+// Abre o PDF da NF vinculada (signed URL de 300s)
+export async function abrirPdfNf(lancamentoId: string): Promise<void> {
+  const res = await contabFetch(`/lancamentos/${lancamentoId}/nf-url`);
+  const url = typeof res === "string" ? res : res?.url;
+  if (!url) throw new Error("PDF da NF não encontrado.");
+  window.open(url, "_blank");
+}
+
+// % comprovado de um bloco do resumo (backend ja manda pct_comprovado; fallback calcula)
+export function pctBloco(b: Partial<ContabComprovacaoBloco> | undefined | null): number | null {
+  if (!b) return null;
+  if (b.pct_comprovado != null) return num(b.pct_comprovado);
+  const tot = num(b.soma_abs);
+  return tot > 0 ? (num(b.comprovado_abs) / tot) * 100 : null;
 }

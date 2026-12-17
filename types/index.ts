@@ -406,6 +406,7 @@ export interface ContabCategoria {
   dre_linha_codigo: string;
   ativo: boolean;
   qtd_lancamentos: number;
+  exige_comprovante?: boolean; // false = selo "dispensado" automatico
 }
 
 export interface ContabConta {
@@ -429,6 +430,101 @@ export interface ContabLancamento {
   status: ContabStatus;
   observacao: string | null;
   documento_id: string | null;
+  // Comprovacao (task contabil-comprovacao). Opcionais: backend antigo nao manda.
+  comprovacao?: ContabComprovacao | null;
+  nf_invoice_id?: string | null;
+  nf_receivable_id?: string | null;
+  comprovante_doc_id?: string | null;
+  dispensa_comprovante?: boolean | null;
+  dispensa_motivo?: string | null;
+  nf?: ContabNfMin | null;
+}
+
+// Selo de comprovacao do lancamento. Pendente = so_extrato | sem_documento.
+export type ContabComprovacao = "nf" | "comprovante" | "dispensado" | "so_extrato" | "sem_documento";
+
+// NF vinculada (objeto minimo do backend). PDF via GET /lancamentos/{id}/nf-url.
+export interface ContabNfMin {
+  tipo: "pagar" | "receber";
+  id: string;
+  numero: string | null;
+  contraparte: string | null;
+  valor: number | string | null;
+  moeda?: string | null;
+  status?: string | null;
+  data?: string | null; // pago/recebido, senao vencimento
+  tem_pdf?: boolean;
+  valida?: boolean;
+}
+
+// Candidata de vinculo (GET /nf-candidatas e candidatos do /comprovacao/sugerir).
+// `tipo` decide a FK do PATCH: receber -> nf_receivable_id, pagar -> nf_invoice_id.
+export interface ContabNfCandidata {
+  tipo: "pagar" | "receber";
+  id: string;
+  numero: string | null;
+  contraparte: string | null;
+  valor: number | string | null;
+  moeda?: string | null;
+  status?: string | null;
+  data?: string | null;
+  tem_pdf?: boolean;
+  dif_valor?: number | string | null;
+  dif_dias?: number | null;
+  vinculada_a?: string | null; // != null = ja usada em outro lancamento
+}
+
+export interface ContabNfCandidatasResponse {
+  lancamento_id: string;
+  tipo: "pagar" | "receber" | null;
+  items: ContabNfCandidata[];
+}
+
+export interface ContabSeloSoma {
+  qtd: number;
+  soma: number | string;
+  soma_abs: number | string;
+}
+
+// Bloco de agregacao do resumo (total / dre / cada linha)
+export interface ContabComprovacaoBloco {
+  qtd: number;
+  soma_abs: number | string;
+  comprovado_abs: number | string;
+  pendente_qtd: number;
+  pct_comprovado: number | null; // 0-100, null se vazio
+  por_selo: Partial<Record<ContabComprovacao, ContabSeloSoma>>;
+}
+
+// GET /comprovacao/resumo?ano=&mes=
+export interface ContabComprovacaoResumo {
+  ano: number;
+  mes: number | null;
+  total: ContabComprovacaoBloco; // inclui fora da DRE
+  dre: ContabComprovacaoBloco; // so linhas grupo dre ("% da DRE comprovado")
+  por_linha: Array<ContabComprovacaoBloco & { codigo: string; nome: string; grupo?: ContabGrupo }>;
+}
+
+export interface ContabSugestaoItem {
+  lancamento: { id: string; data: string; descricao: string; valor: number | string; conta_nome: string };
+  unico: boolean;
+  aplicado: boolean;
+  conflito: string | null; // lancamento_id que ja usa a NF, ou erro
+  candidatos: ContabNfCandidata[];
+}
+
+// POST /comprovacao/sugerir?ano=&mes= body {aplicar}
+export interface ContabSugerirResponse {
+  ano: number;
+  mes: number | null;
+  aplicar: boolean;
+  analisados: number;
+  com_candidato: number;
+  unicos: number;
+  ambiguos: number;
+  aplicados: number;
+  conflitos: number;
+  itens: ContabSugestaoItem[];
 }
 
 export interface ContabLancamentosResponse {
@@ -488,7 +584,7 @@ export interface ContabDocumento {
   id: string;
   conta_id: string | null;
   conta_nome?: string | null;
-  tipo: "extrato" | "fatura" | "outro";
+  tipo: "extrato" | "fatura" | "comprovante" | "outro";
   competencia: string | null; // YYYY-MM
   storage_path?: string;
   nome_original: string;

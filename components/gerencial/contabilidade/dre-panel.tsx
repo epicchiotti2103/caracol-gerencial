@@ -4,8 +4,24 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Loader2, RefreshCw, X } from "lucide-react";
 import { readableError } from "@/lib/api-error";
 import { MONTHS_PT_BR, buildYearOptions } from "@/lib/format";
-import { contabFetch, fmtValor, isNotAvailable, MESES_CURTO, num, periodo, ym } from "@/lib/contabil";
-import type { ContabDreResponse, ContabDreRow, ContabLancamento, ContabLancamentosResponse } from "@/types";
+import {
+  contabFetch,
+  fmtValor,
+  isNotAvailable,
+  MESES_CURTO,
+  num,
+  pctBloco,
+  periodo,
+  ym
+} from "@/lib/contabil";
+import type {
+  ContabComprovacaoResumo,
+  ContabDreResponse,
+  ContabDreRow,
+  ContabLancamento,
+  ContabLancamentosResponse
+} from "@/types";
+import { ComprovacaoDialog } from "./comprovacao-dialog";
 import { ErrorBox, inputCls, LancamentosTable, Unavailable, type ContabMeta } from "./shared";
 
 type Modo = "anual" | "mensal";
@@ -51,6 +67,17 @@ function montarLinhas(linhas: ContabDreRow[], subtotais: ContabDreRow[], ordem: 
   return out;
 }
 
+// Indicador discreto de % comprovado da linha (vem de /comprovacao/resumo)
+function PctComprovado({ pct }: { pct: number | null }) {
+  if (pct == null) return null;
+  const tone = pct >= 95 ? "text-success" : pct >= 70 ? "text-warning" : "text-danger";
+  return (
+    <span className={`ml-2 text-[10px] font-medium tabular-nums opacity-80 ${tone}`} title={`${pct.toFixed(1)}% do valor comprovado (NF, comprovante ou dispensado)`}>
+      {Math.floor(pct)}%
+    </span>
+  );
+}
+
 interface Drill {
   codigo: string;
   nome: string;
@@ -75,6 +102,7 @@ export function DrePanel({
   const [error, setError] = useState("");
   const [unavailable, setUnavailable] = useState(false);
   const [drill, setDrill] = useState<Drill | null>(null);
+  const [resumo, setResumo] = useState<ContabComprovacaoResumo | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -82,8 +110,13 @@ export function DrePanel({
     try {
       const p = new URLSearchParams({ ano: String(ano) });
       if (modo === "mensal") p.set("mes", String(mes));
-      const res: ContabDreResponse = await contabFetch(`/dre?${p.toString()}`);
+      // resumo de comprovacao em paralelo; falha silenciosa (backend pode nao ter a rota ainda)
+      const [res, rc] = await Promise.all([
+        contabFetch(`/dre?${p.toString()}`) as Promise<ContabDreResponse>,
+        contabFetch(`/comprovacao/resumo?${p.toString()}`).catch(() => null)
+      ]);
       setData(res);
+      setResumo((rc as ContabComprovacaoResumo | null) ?? null);
       setUnavailable(false);
     } catch (err: any) {
       if (isNotAvailable(err)) setUnavailable(true);
@@ -99,6 +132,7 @@ export function DrePanel({
   }, [load]);
 
   const ordem = new Map(meta.linhas.map((l) => [l.codigo, l.ordem]));
+  const pctPorLinha = new Map((resumo?.por_linha ?? []).map((r) => [r.codigo, pctBloco(r)]));
   const meses: number[] = data?.meses?.length ? data.meses : modo === "mensal" ? [mes] : [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
   const showTotal = modo === "anual";
   const dreLinhas = (data?.linhas ?? []).filter((l) => !l.grupo || l.grupo === "dre");
@@ -196,7 +230,14 @@ export function DrePanel({
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
         </button>
-        <span className="ml-auto text-xs text-muted">Valores em R$ · clique num valor pra ver os lançamentos</span>
+        <span className="ml-auto text-xs text-muted">
+          {resumo && pctBloco(resumo.dre) != null && (
+            <span title="% do valor das linhas da DRE com NF, comprovante ou dispensa">
+              DRE comprovada <strong className="text-foreground">{Math.floor(pctBloco(resumo.dre) as number)}%</strong> ·{" "}
+            </span>
+          )}
+          Valores em R$ · clique num valor pra ver os lançamentos
+        </span>
       </div>
 
       {unavailable && <Unavailable />}
@@ -240,6 +281,7 @@ export function DrePanel({
                         }`}
                       >
                         {r.row.nome}
+                        <PctComprovado pct={pctPorLinha.get(r.row.codigo) ?? null} />
                       </td>
                       {meses.map((m) => cell(r.row, m, { clickable: true }))}
                       {showTotal && cell(r.row, null, { clickable: true })}
@@ -288,7 +330,10 @@ export function DrePanel({
                       .sort((a, b) => (ordem.get(a.codigo) ?? 999) - (ordem.get(b.codigo) ?? 999))
                       .map((row) => (
                         <tr key={row.codigo} className="border-b border-border last:border-b-0 hover:bg-background/60">
-                          <td className="sticky left-0 z-10 bg-surface px-4 py-2 text-foreground">{row.nome}</td>
+                          <td className="sticky left-0 z-10 bg-surface px-4 py-2 text-foreground">
+                            {row.nome}
+                            <PctComprovado pct={pctPorLinha.get(row.codigo) ?? null} />
+                          </td>
                           {meses.map((m) => cell(row, m, { clickable: true }))}
                           {showTotal && cell(row, null, { clickable: true })}
                         </tr>
@@ -332,6 +377,7 @@ function DrillDrawer({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [seloDe, setSeloDe] = useState<ContabLancamento | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -398,9 +444,24 @@ function DrillDrawer({
               setItems((prev) => prev.map((x) => (x.id === l.id ? l : x)));
             }}
             onRuleApplied={() => setDirty(true)}
+            onSeloClick={setSeloDe}
           />
         </div>
       </div>
+      {seloDe && (
+        <div onClick={(e) => e.stopPropagation()}>
+          <ComprovacaoDialog
+            lancamento={seloDe}
+            onClose={() => setSeloDe(null)}
+            onDone={(upd) => {
+              setSeloDe(null);
+              setDirty(true);
+              if (upd) setItems((prev) => prev.map((x) => (x.id === upd.id ? upd : x)));
+              else void load();
+            }}
+          />
+        </div>
+      )}
     </div>
   );
 }

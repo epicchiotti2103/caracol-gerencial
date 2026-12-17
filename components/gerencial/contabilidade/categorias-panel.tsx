@@ -19,7 +19,7 @@ export function CategoriasPanel({ meta }: { meta: ContabMeta }) {
   const linhasOrd = [...meta.linhas].sort((a, b) => a.ordem - b.ordem);
   const linhaById = new Map(meta.linhas.map((l) => [String(l.id), l]));
 
-  const patch = async (c: ContabCategoria, body: Partial<Pick<ContabCategoria, "nome" | "dre_linha_id" | "ativo">>) => {
+  const patch = async (c: ContabCategoria, body: Partial<Pick<ContabCategoria, "nome" | "dre_linha_id" | "ativo" | "exige_comprovante">>) => {
     setBusy(c.id);
     try {
       await contabFetch(`/categorias/${c.id}`, { method: "PATCH", body: JSON.stringify(body) });
@@ -174,6 +174,23 @@ export function CategoriasPanel({ meta }: { meta: ContabMeta }) {
                             </option>
                           ))}
                         </select>
+                      </td>
+                      <td className="w-40 px-2 py-2 text-xs">
+                        {c.exige_comprovante !== undefined && (
+                          <label
+                            className="flex items-center gap-1.5 text-muted"
+                            title="Desmarcado = lançamentos dessa categoria ficam com selo Dispensado (tarifa, IOF, transferência…)"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={!!c.exige_comprovante}
+                              disabled={busy === c.id}
+                              onChange={(e) => void patch(c, { exige_comprovante: e.target.checked })}
+                              className="accent-[hsl(var(--primary))]"
+                            />
+                            Exige comprovante
+                          </label>
+                        )}
                       </td>
                       <td className="w-32 px-2 py-2 text-right text-xs text-muted">
                         {c.qtd_lancamentos} lançamento(s)

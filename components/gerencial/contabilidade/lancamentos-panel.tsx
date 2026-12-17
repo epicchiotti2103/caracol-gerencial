@@ -4,8 +4,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, Search, Tags } from "lucide-react";
 import { readableError } from "@/lib/api-error";
 import { useToast } from "@/lib/toast-context";
-import { contabFetch, fmtValor, isNotAvailable, num, periodo } from "@/lib/contabil";
-import type { ContabConta, ContabLancamento, ContabLancamentosResponse, ContabStatus } from "@/types";
+import { contabFetch, fmtValor, isNotAvailable, isSeloPendente, num, periodo, SELO_LABEL, SELOS } from "@/lib/contabil";
+import type {
+  ContabComprovacao,
+  ContabConta,
+  ContabLancamento,
+  ContabLancamentosResponse,
+  ContabStatus
+} from "@/types";
+import { ComprovacaoDialog } from "./comprovacao-dialog";
 import {
   CategoriaSelect,
   ErrorBox,
@@ -42,12 +49,14 @@ export function LancamentosPanel({
   mode,
   meta,
   contas,
-  initialStatus
+  initialStatus,
+  initialComprovacao
 }: {
   mode: "todos" | "classificar";
   meta: ContabMeta;
   contas: ContabConta[];
   initialStatus?: ContabStatus | "";
+  initialComprovacao?: ContabComprovacao | "pendente" | "";
 }) {
   const toast = useToast();
   const isFila = mode === "classificar";
@@ -62,6 +71,9 @@ export function LancamentosPanel({
   const [categoriaId, setCategoriaId] = useState<string | null>(null);
   const [status, setStatus] = useState<ContabStatus | "">(initialStatus ?? "");
   const [semCategoria, setSemCategoria] = useState(false);
+  // "" = todas · "pendente" = so_extrato + sem_documento · ou um selo
+  const [comprovacao, setComprovacao] = useState<ContabComprovacao | "pendente" | "">(initialComprovacao ?? "");
+  const [seloDe, setSeloDe] = useState<ContabLancamento | null>(null);
   const [qInput, setQInput] = useState("");
   const [q, setQ] = useState("");
   const [offset, setOffset] = useState(0);
@@ -85,7 +97,7 @@ export function LancamentosPanel({
 
   useEffect(() => {
     setOffset(0);
-  }, [de, ate, contaId, dreLinha, categoriaId, status, semCategoria, q]);
+  }, [de, ate, contaId, dreLinha, categoriaId, status, semCategoria, comprovacao, q]);
 
   const baseParams = useCallback(() => {
     const p = new URLSearchParams();
@@ -118,6 +130,7 @@ export function LancamentosPanel({
         if (categoriaId) p.set("categoria_id", categoriaId);
         if (status) p.set("status", status);
         if (semCategoria) p.set("sem_categoria", "true");
+        if (comprovacao) p.set("comprovacao", comprovacao);
         p.set("limit", String(PAGE));
         p.set("offset", String(offset));
         const res: ContabLancamentosResponse = await contabFetch(`/lancamentos?${p.toString()}`);
@@ -133,7 +146,7 @@ export function LancamentosPanel({
     } finally {
       setLoading(false);
     }
-  }, [isFila, baseParams, dreLinha, categoriaId, status, semCategoria, offset]);
+  }, [isFila, baseParams, dreLinha, categoriaId, status, semCategoria, comprovacao, offset]);
 
   useEffect(() => {
     void load();
@@ -217,6 +230,31 @@ export function LancamentosPanel({
                   />
                   Só sem categoria
                 </label>
+                <select
+                  value={comprovacao}
+                  onChange={(e) => setComprovacao(e.target.value as ContabComprovacao | "pendente" | "")}
+                  className={inputCls}
+                  title="Selo de comprovação"
+                >
+                  <option value="">Toda comprovação</option>
+                  <option value="pendente">Pendentes (só extrato / sem documento)</option>
+                  {SELOS.map((s) => (
+                    <option key={s} value={s}>
+                      {SELO_LABEL[s]}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  onClick={() => setComprovacao(comprovacao === "pendente" ? "" : "pendente")}
+                  className={`rounded-lg border px-3 py-2 text-xs font-medium ${
+                    comprovacao === "pendente"
+                      ? "border-warning/50 bg-warning/10 text-warning"
+                      : "border-border bg-background text-muted hover:text-foreground"
+                  }`}
+                  title="Atalho: só lançamentos sem NF/comprovante"
+                >
+                  Pendentes
+                </button>
               </>
             )}
             <div className="relative">
@@ -314,6 +352,7 @@ export function LancamentosPanel({
               } else onPatched(l);
             }}
             onRuleApplied={() => void load()}
+            onSeloClick={setSeloDe}
           />
 
           {!isFila && total > PAGE && (
@@ -338,6 +377,25 @@ export function LancamentosPanel({
             </div>
           )}
         </div>
+      )}
+
+      {seloDe && (
+        <ComprovacaoDialog
+          lancamento={seloDe}
+          onClose={() => setSeloDe(null)}
+          onDone={(upd) => {
+            setSeloDe(null);
+            if (!upd) void load();
+            else if (
+              comprovacao &&
+              (comprovacao === "pendente" ? !isSeloPendente(upd.comprovacao) : upd.comprovacao !== comprovacao)
+            ) {
+              // saiu do filtro atual
+              setItems((prev) => prev.filter((x) => x.id !== upd.id));
+              setTotal((t) => Math.max(0, t - 1));
+            } else onPatched(upd);
+          }}
+        />
       )}
     </div>
   );

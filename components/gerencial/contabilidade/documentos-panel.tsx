@@ -16,7 +16,7 @@ function fmtBytes(n: number | null | undefined): string {
   return `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-const TIPO_LABEL: Record<string, string> = { extrato: "Extrato", fatura: "Fatura", outro: "Outro" };
+const TIPO_LABEL: Record<string, string> = { extrato: "Extrato", fatura: "Fatura", comprovante: "Comprovante", outro: "Outro" };
 
 export function DocumentosPanel({ contas }: { contas: ContabConta[] }) {
   const toast = useToast();
@@ -32,7 +32,7 @@ export function DocumentosPanel({ contas }: { contas: ContabConta[] }) {
   // Upload avulso
   const fileRef = useRef<HTMLInputElement>(null);
   const [upConta, setUpConta] = useState("");
-  const [upTipo, setUpTipo] = useState<"extrato" | "fatura" | "outro">("outro");
+  const [upTipo, setUpTipo] = useState<"extrato" | "fatura" | "comprovante" | "outro">("outro");
   const [upComp, setUpComp] = useState(ym(now.getFullYear(), now.getMonth() + 1));
   const [upFile, setUpFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -226,6 +226,7 @@ export function DocumentosPanel({ contas }: { contas: ContabConta[] }) {
           <select value={upTipo} onChange={(e) => setUpTipo(e.target.value as typeof upTipo)} className={inputCls}>
             <option value="extrato">Extrato</option>
             <option value="fatura">Fatura</option>
+            <option value="comprovante">Comprovante</option>
             <option value="outro">Outro</option>
           </select>
           <input type="month" value={upComp} onChange={(e) => setUpComp(e.target.value)} className={inputCls} />

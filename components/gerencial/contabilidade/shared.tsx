@@ -4,9 +4,10 @@ import { useState } from "react";
 import { AlertCircle, Loader2, Plug } from "lucide-react";
 import { readableError } from "@/lib/api-error";
 import { useToast } from "@/lib/toast-context";
-import { contabFetch, fmtData, fmtValor, num, STATUS_LABEL } from "@/lib/contabil";
+import { contabFetch, fmtData, fmtValor, num, SELO_LABEL, STATUS_LABEL } from "@/lib/contabil";
 import type {
   ContabCategoria,
+  ContabComprovacao,
   ContabDreLinha,
   ContabLancamento,
   ContabPatchLancamentoResponse,
@@ -38,6 +39,47 @@ export function Unavailable({ detail }: { detail?: string }) {
         </p>
       </div>
     </div>
+  );
+}
+
+const SELO_TONE: Record<ContabComprovacao, string> = {
+  nf: "border-success/40 bg-success/10 text-success",
+  comprovante: "border-success/40 bg-success/10 text-success",
+  dispensado: "border-border bg-background text-muted",
+  so_extrato: "border-warning/40 bg-warning/10 text-warning",
+  sem_documento: "border-danger/40 bg-danger/10 text-danger"
+};
+
+function seloTitle(l: ContabLancamento): string {
+  if (l.comprovacao === "nf" && l.nf) {
+    const parts = [l.nf.numero ? `NF ${l.nf.numero}` : "NF", l.nf.contraparte, l.nf.valor != null ? fmtValor(l.nf.valor) : null];
+    return parts.filter(Boolean).join(" · ");
+  }
+  if (l.comprovacao === "dispensado") return l.dispensa_motivo ? `Dispensado: ${l.dispensa_motivo}` : "Dispensado";
+  if (l.comprovacao === "so_extrato") return "Só o extrato bancário — falta NF ou comprovante";
+  if (l.comprovacao === "sem_documento") return "Sem documento nenhum";
+  if (l.comprovacao === "comprovante") return "Comprovante anexado";
+  return "";
+}
+
+/** Selo de comprovacao. Sem `comprovacao` (backend antigo) mostra traco. */
+export function SeloBadge({ l, onClick }: { l: ContabLancamento; onClick?: () => void }) {
+  const s = l.comprovacao;
+  if (!s) return <span className="text-xs text-muted/60">—</span>;
+  const cls = `inline-flex items-center whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+    SELO_TONE[s] ?? "border-border text-muted"
+  }`;
+  const label = SELO_LABEL[s] ?? s;
+  if (onClick)
+    return (
+      <button onClick={onClick} title={`${seloTitle(l)}${seloTitle(l) ? " — " : ""}clique pra gerenciar`} className={`${cls} hover:opacity-80`}>
+        {label}
+      </button>
+    );
+  return (
+    <span title={seloTitle(l)} className={cls}>
+      {label}
+    </span>
   );
 }
 
@@ -146,6 +188,7 @@ export function LancamentosTable({
   onToggleAll,
   onPatched,
   onRuleApplied,
+  onSeloClick,
   showConta = true
 }: {
   items: ContabLancamento[];
@@ -158,6 +201,7 @@ export function LancamentosTable({
   onToggleAll?: (all: boolean) => void;
   onPatched: (l: ContabLancamento) => void;
   onRuleApplied?: () => void;
+  onSeloClick?: (l: ContabLancamento) => void;
   showConta?: boolean;
 }) {
   const toast = useToast();
@@ -206,7 +250,7 @@ export function LancamentosTable({
                 />
               </th>
             )}
-            {["Data", ...(showConta ? ["Conta"] : []), "Descrição", "Valor", "Categoria", "Status", "Observação"].map(
+            {["Data", ...(showConta ? ["Conta"] : []), "Descrição", "Valor", "Comprovação", "Categoria", "Status", "Observação"].map(
               (h) => (
                 <th
                   key={h}
@@ -223,13 +267,13 @@ export function LancamentosTable({
         <tbody>
           {loading ? (
             <tr>
-              <td colSpan={8} className="py-12 text-center">
+              <td colSpan={9} className="py-12 text-center">
                 <Loader2 className="mx-auto h-5 w-5 animate-spin text-primary" />
               </td>
             </tr>
           ) : items.length === 0 ? (
             <tr>
-              <td colSpan={8} className="py-12 text-center text-sm text-muted">
+              <td colSpan={9} className="py-12 text-center text-sm text-muted">
                 Nenhum lançamento.
               </td>
             </tr>
@@ -256,6 +300,9 @@ export function LancamentosTable({
                 <td className="min-w-[220px] px-3 py-2.5 text-foreground">{l.descricao}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right">
                   <ValorText v={l.valor} />
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5">
+                  <SeloBadge l={l} onClick={onSeloClick ? () => onSeloClick(l) : undefined} />
                 </td>
                 <td className="px-3 py-2">
                   <CategoriaSelect
